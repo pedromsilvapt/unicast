@@ -115,7 +115,8 @@ docker:
     CMD ["node", "./lib/index.js"]
     EXPOSE 8080
 
-    HEALTHCHECK CMD ["curl", "-f", "http://localhost:8080/ping"] || exit 1
+    # busybox wget ships with alpine (curl does not) and exits non-zero on HTTP errors
+    HEALTHCHECK --start-period=30s CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/ping"]
 
     SAVE IMAGE $IMAGE:$TAG
     IF [ "$INSECURE" == 1 ]
