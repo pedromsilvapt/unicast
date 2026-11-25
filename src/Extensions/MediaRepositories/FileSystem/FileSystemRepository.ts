@@ -1,6 +1,6 @@
-import { IVirtualRepository, MediaRepository, VirtualRepositoryState } from "../../../MediaRepositories/MediaRepository";
+import { IVirtualRepository, MatchOverrideResult, MatchOverrideTarget, MediaRepository, VirtualRepositoryState } from "../../../MediaRepositories/MediaRepository";
 import { MediaRecord, MediaKind, isPlayableRecord, PlayableMediaRecord, isMovieRecord, isTvEpisodeRecord, TvEpisodeMediaRecord, MovieMediaRecord, isTvShowRecord, isTvSeasonRecord } from "../../../MediaRecord";
-import { CommonLocalRecord, FileSystemMountConfig, FileSystemScanner, FileSystemScannerConfig, FileSystemScannerConfigNormalized, LocalRecord, MediaScanContent } from "./FileSystemScanner";
+import { CommonLocalRecord, FileSystemMountConfig, FileSystemScanner, pathRootName, FileSystemScannerConfig, FileSystemScannerConfigNormalized, LocalRecord, MediaScanContent } from "./FileSystemScanner";
 import { filter, map } from "data-async-iterators";
 import { Settings } from "../../../MediaScrapers/Settings";
 import { FileSystemSubtitlesRepository } from "./FileSystemSubtitlesRepository";
@@ -8,11 +8,12 @@ import { CacheOptions } from '../../../MediaScrapers/ScraperCache';
 import * as fs from 'mz/fs';
 import * as path from 'path';
 import { MediaRecordFilter } from '../../../MediaRepositories/ScanConditions';
-import { MediaSyncSnapshot, MediaSyncTask } from '../../../MediaSync';
+import { MediaSyncReportConfigurable, MediaSyncSnapshot, MediaSyncTask } from '../../../MediaSync';
 import { LoggerInterface } from 'clui-logger';
 import { DeepPartial } from '../../../UnicastServer';
 import * as yaml from 'js-yaml'
-import { LocalSettings } from './LocalSettings';
+import { LocalSettings, MovieLocalSettings, TvShowLocalSettings } from './LocalSettings';
+import * as shorthash from 'shorthash';
 
 export class FileSystemRepository extends MediaRepository {
     config : FileSystemScannerConfigNormalized;
@@ -383,6 +384,185 @@ export class FileSystemRepository extends MediaRepository {
         await Promise.all( pathsList.map(
             ( filePath, index ) => LocalSettings.write( filePath, existingSettingsList[ index ] )
         ) );
+    }
+
+    /**
+     * Find the folder that holds the `media.yaml` file for the movie or show
+     * that a sync report refers to. Only movie and show reports (errors or
+     * creates) that belong to this repository can be resolved.
+     */
+    protected async resolveOverrideFolder ( report : MediaSyncReportConfigurable ) : Promise<{ kind : MediaKind, folder : string } | null> {
+        if ( report == null ) {
+            return null;
+        }
+
+        const kind = this.getOverrideKind();
+
+        if ( kind == null ) {
+            return null;
+        }
+
+        if ( report.type === 'create' ) {
+            if ( report.userConfig?.repository !== this.name || report.record?.kind !== kind ) {
+                return null;
+            }
+
+            if ( isMovieRecord( report.record ) ) {
+                const file = report.record.sources?.[ 0 ]?.id;
+
+                return file ? { kind, folder: path.dirname( file ) } : null;
+            }
+
+            if ( isTvShowRecord( report.record ) ) {
+                const folder = await this.findShowFolderById( report.record.id );
+
+                return folder ? { kind, folder } : null;
+            }
+
+            return null;
+        }
+
+        if ( report.type === 'error' ) {
+            if ( report.kind !== kind || !report.file || path.isAbsolute( report.file ) ) {
+                return null;
+            }
+
+            for ( const folder of this.config.folders ?? [] ) {
+                const fullPath = path.join( folder, report.file );
+
+                if ( !await fs.exists( fullPath ) ) {
+                    continue;
+                }
+
+                if ( kind === MediaKind.Movie ) {
+                    return { kind, folder: path.dirname( fullPath ) };
+                } else {
+                    return { kind, folder: path.join( folder, pathRootName( report.file ) ) };
+                }
+            }
+        }
+
+        return null;
+    }
+
+    protected getOverrideKind () : MediaKind | null {
+        if ( this.config.content === MediaScanContent.Movies ) {
+            return MediaKind.Movie;
+        } else if ( this.config.content === MediaScanContent.TvShows ) {
+            return MediaKind.TvShow;
+        }
+
+        return null;
+    }
+
+    /**
+     * The scanner sets each show's id to `shorthash.unique( showName )`, where
+     * `showName` is either the `show.name` in the folder's `media.yaml` or the
+     * folder name itself. Find the folder whose name hashes to the given id.
+     */
+    protected async findShowFolderById ( id : string ) : Promise<string | null> {
+        for ( const folder of this.config.folders ?? [] ) {
+            let entries : string[];
+
+            try {
+                entries = await fs.readdir( folder );
+            } catch {
+                continue;
+            }
+
+            for ( const entry of entries ) {
+                const showFolder = path.join( folder, entry );
+
+                if ( shorthash.unique( entry ) === id ) {
+                    return showFolder;
+                }
+
+                const settings = await LocalSettings.read<TvShowLocalSettings>( path.join( showFolder, 'media.yaml' ) );
+
+                if ( settings?.show?.name && shorthash.unique( settings.show.name ) === id ) {
+                    return showFolder;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public async canOverrideMatch ( report : MediaSyncReportConfigurable ) : Promise<MatchOverrideTarget | null> {
+        const resolved = await this.resolveOverrideFolder( report );
+
+        if ( resolved == null ) {
+            return null;
+        }
+
+        return { kind: resolved.kind, scraper: this.config.scrapper };
+    }
+
+    public async overrideMatch ( report : MediaSyncReportConfigurable, id : string ) : Promise<MatchOverrideResult> {
+        if ( id == null || id === '' ) {
+            throw new Error( `No media id provided to override the match.` );
+        }
+
+        const resolved = await this.resolveOverrideFolder( report );
+
+        if ( resolved == null ) {
+            throw new Error( `Cannot override the match of this report in repository "${ this.name }".` );
+        }
+
+        const scraper = this.server.scrapers.get( this.config.scrapper );
+
+        if ( scraper == null ) {
+            throw new Error( `Could not find scraper "${ this.config.scrapper }".` );
+        }
+
+        const yamlPath = path.join( resolved.folder, 'media.yaml' );
+
+        if ( resolved.kind === MediaKind.Movie ) {
+            const record = await scraper.getMovie( id );
+
+            if ( record == null ) {
+                throw new Error( `Could not find movie "${ id }" in scraper "${ scraper.name }".` );
+            }
+
+            const existing = await LocalSettings.read<MovieLocalSettings>( yamlPath ) || {};
+
+            const { id: _id, name: _name, year: _year, ...rest } = existing as MovieLocalSettings;
+
+            let contents = `# Movie\nid: ${ yaml.dump( id ).trim() }\n# name: ${ record.title }\n# year: ${ record.year }\n`;
+
+            if ( Object.keys( rest ).length > 0 ) {
+                contents += yaml.dump( rest, { indent: 4 } );
+            }
+
+            await fs.writeFile( yamlPath, contents, { encoding: 'utf-8' } );
+
+            return { path: yamlPath, record };
+        } else {
+            const record = await scraper.getTvShow( id );
+
+            if ( record == null ) {
+                throw new Error( `Could not find show "${ id }" in scraper "${ scraper.name }".` );
+            }
+
+            const existing = await LocalSettings.read<TvShowLocalSettings & { scraper ?: string }>( yamlPath ) || {};
+
+            const settings = {
+                scraper: scraper.name,
+                ...existing,
+                show: {
+                    ...existing.show,
+                    id,
+                    title: record.title,
+                    year: record.year,
+                },
+            };
+
+            const contents = `# Show\n` + yaml.dump( settings, { indent: 4 } );
+
+            await fs.writeFile( yamlPath, contents, { encoding: 'utf-8' } );
+
+            return { path: yamlPath, record };
+        }
     }
 
     public static normalizeConfig ( config : FileSystemScannerConfig ) : FileSystemScannerConfigNormalized {

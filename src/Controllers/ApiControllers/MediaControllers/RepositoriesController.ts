@@ -2,6 +2,8 @@ import { BaseController, Route } from "../../BaseController";
 import { Request, Response } from "restify";
 import { IMediaRepository, IVirtualRepository, VirtualRepositoryState } from '../../../MediaRepositories/MediaRepository';
 import { MediaKind } from '../../../MediaRecord';
+import { MediaSyncReportConfigurable } from '../../../MediaSync';
+import { InvalidArgumentError, ResourceNotFoundError } from 'restify-errors';
 
 export class RepositoriesController extends BaseController {
     @Route( 'get', '' )
@@ -36,5 +38,45 @@ export class RepositoriesController extends BaseController {
         }
             
         return repositories.map( repo => repo.toJSON() );
+    }
+
+    protected parseBody ( req : Request ) : any {
+        return ( typeof req.body === 'string' ? JSON.parse( req.body ) : req.body ) ?? {};
+    }
+
+    @Route( 'post', '/match/target' )
+    async matchTarget ( req : Request, res : Response ) {
+        const { report } = this.parseBody( req ) as { report : MediaSyncReportConfigurable };
+
+        if ( report == null ) {
+            throw new InvalidArgumentError( `Missing "report" in the request body.` );
+        }
+
+        for ( const repository of this.server.repositories ) {
+            const target = await repository.canOverrideMatch( report );
+
+            if ( target != null ) {
+                return { repository: repository.name, ...target };
+            }
+        }
+
+        return null;
+    }
+
+    @Route( 'post', '/:name/match' )
+    async overrideMatch ( req : Request, res : Response ) {
+        const { report, id } = this.parseBody( req ) as { report : MediaSyncReportConfigurable, id : string };
+
+        if ( report == null || id == null ) {
+            throw new InvalidArgumentError( `Missing "report" or "id" in the request body.` );
+        }
+
+        const repository = this.server.repositories.get( req.params.name );
+
+        if ( repository == null ) {
+            throw new ResourceNotFoundError( `Could not find repository "${ req.params.name }".` );
+        }
+
+        return repository.overrideMatch( report, '' + id );
     }
 }

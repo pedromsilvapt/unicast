@@ -4,13 +4,23 @@ import { MediaKind, MediaRecord } from "../MediaRecord";
 import { ISubtitlesRepository } from "../Subtitles/SubtitlesRepository";
 import { CacheOptions } from '../MediaScrapers/ScraperCache';
 import { MediaRecordFilter } from './ScanConditions';
-import { MediaSyncSnapshot, MediaSyncTask } from '../MediaSync';
+import { MediaSyncReportConfigurable, MediaSyncSnapshot, MediaSyncTask } from '../MediaSync';
 import { LoggerInterface } from 'clui-logger';
 
 export enum VirtualRepositoryState {
     Online = 'online',
     Offline = 'offline',
     Unknown = 'unknown',
+}
+
+export interface MatchOverrideTarget {
+    kind : MediaKind;
+    scraper : string;
+}
+
+export interface MatchOverrideResult {
+    path : string;
+    record : MediaRecord;
 }
 
 export interface IVirtualRepository {
@@ -63,6 +73,10 @@ export interface IMediaRepository {
 
     saveCustomization<R extends MediaRecord> ( record : R, customization : DeepPartial<R> ) : Promise<void>;
 
+    canOverrideMatch ( report : MediaSyncReportConfigurable ) : Promise<MatchOverrideTarget | null>;
+
+    overrideMatch ( report : MediaSyncReportConfigurable, id : string ) : Promise<MatchOverrideResult>;
+
     toJSON () : any;
 }
 
@@ -108,6 +122,14 @@ export abstract class MediaRepository implements IEntity, IMediaRepository {
     abstract getCustomization<R extends MediaRecord> ( record : R ) : Promise<DeepPartial<R>>;
 
     abstract saveCustomization<R extends MediaRecord> ( record : R, customization : DeepPartial<R> ) : Promise<void>;
+
+    canOverrideMatch ( report : MediaSyncReportConfigurable ) : Promise<MatchOverrideTarget | null> {
+        return Promise.resolve( null );
+    }
+
+    overrideMatch ( report : MediaSyncReportConfigurable, id : string ) : Promise<MatchOverrideResult> {
+        return Promise.reject( new Error( `Repository "${ this.name }" does not support overriding matches.` ) );
+    }
 
     toJSON () : any {
         const json : any = {
