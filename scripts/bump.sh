@@ -17,9 +17,10 @@
 #                      intended for fixing a botched release off the current
 #                      commit. Pinned consumers will see the tag move.
 #
-# The release workflow in .github/workflows/release.yml triggers on the pushed
-# v* tag and builds the Docker image tagged X.Y.Z, pinning unicast-interface
-# to the same vX.Y.Z tag.
+# The release workflows in .github/workflows/release.yml (Docker Hub) and
+# .gitea/workflows/release.yaml (gitea.home) trigger on the pushed v* tag and
+# build the Docker image tagged X.Y.Z, pinning unicast-interface to the same
+# vX.Y.Z tag.
 #
 # Push policy: by default the branch and the tag are pushed. Set PUSH=0 to
 # skip pushing and instead print the commands to copy/paste.
