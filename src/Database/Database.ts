@@ -156,7 +156,21 @@ export class Database {
         this.tables = new DatabaseTables( this );
     }
 
-    async install () {
+    protected installPromise : Promise<void> | null = null;
+
+    /**
+     * Runs the migrations and installs the tables. Safe to call more than once (tools call it
+     * even when the server already did): only the first call does the work, the others share its result.
+     */
+    install () : Promise<void> {
+        if ( this.installPromise == null ) {
+            this.installPromise = this.runInstall();
+        }
+
+        return this.installPromise;
+    }
+
+    protected async runInstall () {
         try {
             // Make sure to run any migrations needed
             await this.connection.migrate.latest();
