@@ -116,7 +116,8 @@ docker:
     EXPOSE 8080
 
     # busybox wget ships with alpine (curl does not) and exits non-zero on HTTP errors
-    HEALTHCHECK --start-period=30s CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/ping"]
+    # Shell form on purpose: Earthly stores the JSON exec form as a literal string ("[wget, ...")
+    HEALTHCHECK --start-period=30s CMD wget -q -O /dev/null http://127.0.0.1:8080/api/ping || exit 1
 
     SAVE IMAGE $IMAGE:$TAG
     IF [ "$INSECURE" == 1 ]
