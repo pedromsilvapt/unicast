@@ -78,6 +78,8 @@ export class AddCustomTool extends Tool<AddCustomOptions> {
     }
 
     async run ( options : AddCustomOptions ) {
+        await this.server.database.install();
+
         let art : MediaRecordArt = {
             background: null,
             banner: null,
