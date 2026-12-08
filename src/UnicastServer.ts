@@ -49,6 +49,7 @@ import { MediaTools } from './MediaTools';
 import {MediaSourceDetails} from "./MediaProviders/MediaSource";
 import {Next, Request, Response} from "restify";
 import * as fs from 'mz/fs';
+import { MediaMountFailed, MediaMountOffline } from './Controllers/ApiControllers/PlayerController';
 
 export class UnicastServer {
     readonly hooks : Hookable = new Hookable( 'error' );
@@ -464,6 +465,49 @@ export class MediaManager {
         this.watchTracker = new MediaWatchTracker( this );
         this.customization = new MediaCustomization( this );
         this.userRanks = new MediaUserRanks( this );
+    }
+
+    /**
+     * Makes sure the storage that holds the record's media is online, throwing
+     * a `MediaMountOffline` error otherwise. When `mount` is true and the
+     * repository knows how to mount the storage, it is asked to do so first.
+     *
+     * Media with usable cached sources skips the check entirely: cached sources
+     * are assumed to live on always-on storage, and `getStreams` plays from
+     * them instead of the original sources.
+     *
+     * `mount` must only be true when the user explicitly asked for it.
+     */
+    async ensureMediaOnline ( record : PlayableMediaRecord, mount : boolean = false ) : Promise<void> {
+        // Same test as `getStreams`. Stale cache files are left for it to clear
+        const cached = await this.getCachedSources( record );
+
+        if ( cached != null && ( await Promise.all( cached.map( s => fs.exists( s.id ) ) ) ).every( Boolean ) ) {
+            return;
+        }
+
+        const repository = record.repository ? this.server.repositories.get( record.repository ) : null;
+
+        if ( repository == null || await repository.isMediaReachable( record ) ) {
+            return;
+        }
+
+        const info = await repository.getMediaMount( record );
+
+        const details = {
+            repository: repository.name,
+            mount: info ? { name: info.name, displayName: info.displayName } : null,
+        };
+
+        const mountable = info?.mountable === true;
+
+        if ( !mount || !mountable ) {
+            throw new MediaMountOffline( details, mountable );
+        }
+
+        if ( !await repository.mountMedia( record ) ) {
+            throw new MediaMountFailed( details );
+        }
     }
 
     getTable ( kind : MediaKind ) : AbstractMediaTable<MediaRecord> {

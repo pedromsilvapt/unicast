@@ -38,6 +38,56 @@ export class InvalidPlayableMedia extends HttpError {
     }
 }
 
+export interface MediaMountErrorDetails {
+    repository : string;
+    mount : { name : string, displayName : string } | null;
+}
+
+/**
+ * The storage that holds the media is offline. The `mountable` field tells
+ * the client whether repeating the request with `mount=true` can bring it
+ * online. Clients must only do so after explicitly asking the user.
+ */
+export class MediaMountOffline extends HttpError {
+    constructor ( details : MediaMountErrorDetails, mountable : boolean ) {
+        const code = 'EMOUNTOFFLINE';
+
+        const message = `The storage "${ details.mount?.displayName ?? details.repository }" is offline.`;
+
+        super( {
+            statusCode: 409,
+            message,
+            code,
+            toJSON: () => ( { code, message, mountable, ...details } )
+        } );
+    }
+}
+
+export class MediaMountFailed extends HttpError {
+    constructor ( details : MediaMountErrorDetails ) {
+        const code = 'EMOUNTFAILED';
+
+        const message = `Could not mount the storage "${ details.mount?.displayName ?? details.repository }".`;
+
+        super( {
+            statusCode: 500,
+            message,
+            code,
+            toJSON: () => ( { code, message, ...details } )
+        } );
+    }
+}
+
+/**
+ * Whether the request explicitly asks for offline storage to be mounted.
+ * This is only ever read from the request itself.
+ */
+export function isMountRequested ( req : Request ) : boolean {
+    const value = req.query?.mount ?? req.body?.mount;
+
+    return value === true || value === 'true';
+}
+
 export class PlayerController extends BaseController {
     @Controller( PlaylistsController, '/:device/playlists' )
     playlists : PlaylistsController;
@@ -70,7 +120,7 @@ export class PlayerController extends BaseController {
 
             const [ record, options ] = next.orElseThrow( () => new NoMediaFound() );
 
-            const session = await device.sessions.register( record, options );
+            const session = await device.sessions.register( record, { ...options, mount: isMountRequested( req ) } );
 
             return this.preprocessStatus( req, await device.play( session ) );
         } else {
@@ -87,7 +137,7 @@ export class PlayerController extends BaseController {
 
             const [ record, options ] = next.orElseThrow( () => new NoMediaFound() );
 
-            const session = await device.sessions.register( record, options );
+            const session = await device.sessions.register( record, { ...options, mount: isMountRequested( req ) } );
 
             return this.preprocessStatus( req, await device.play( session ) );
         } else {
@@ -166,6 +216,8 @@ export class PlayerController extends BaseController {
                 options.transcoding = transcoding;
             }
 
+            options.mount = isMountRequested( req );
+
             const session = await device.sessions.register( record, options );
 
             return this.preprocessStatus( req, await device.play( session ) );
@@ -187,7 +239,7 @@ export class PlayerController extends BaseController {
                 throw new NoMediaFound();
             }
 
-            const session = await device.sessions.register( record );
+            const session = await device.sessions.register( record, { mount: isMountRequested( req ) } );
 
             return this.preprocessStatus( req, await device.play( session ) );
 

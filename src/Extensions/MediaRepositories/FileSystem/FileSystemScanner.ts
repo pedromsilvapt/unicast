@@ -77,6 +77,9 @@ export interface FileSystemScannerConfigBase<M> {
     ignoreUnreachableMedia ?: boolean;
     enableDefaultMounts ?: boolean;
     mounts ?: M[];
+    mountCommand ?: string | string[];
+    unmountCommand ?: string | string[];
+    mountTimeout ?: number;
 }
 
 export interface FileSystemScannerConfig extends FileSystemScannerConfigBase<string | FileSystemMountConfig> {

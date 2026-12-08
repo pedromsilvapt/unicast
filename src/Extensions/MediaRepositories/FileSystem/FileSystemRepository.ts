@@ -1,4 +1,4 @@
-import { IVirtualRepository, MatchOverrideResult, MatchOverrideTarget, MediaRepository, VirtualRepositoryState } from "../../../MediaRepositories/MediaRepository";
+import { IVirtualRepository, MatchOverrideResult, MatchOverrideTarget, MediaMountInfo, MediaRepository, VirtualRepositoryState } from "../../../MediaRepositories/MediaRepository";
 import { MediaRecord, MediaKind, isPlayableRecord, PlayableMediaRecord, isMovieRecord, isTvEpisodeRecord, TvEpisodeMediaRecord, MovieMediaRecord, isTvShowRecord, isTvSeasonRecord } from "../../../MediaRecord";
 import { CommonLocalRecord, FileSystemMountConfig, FileSystemScanner, pathRootName, FileSystemScannerConfig, FileSystemScannerConfigNormalized, LocalRecord, MediaScanContent } from "./FileSystemScanner";
 import { filter, map } from "data-async-iterators";
@@ -14,6 +14,8 @@ import { DeepPartial } from '../../../UnicastServer';
 import * as yaml from 'js-yaml'
 import { LocalSettings, MovieLocalSettings, TvShowLocalSettings } from './LocalSettings';
 import * as shorthash from 'shorthash';
+import { spawn } from 'child_process';
+import { interpolateMountCommand, mountCommandEnvironment, MountCommandVariables } from './MountCommand';
 
 export class FileSystemRepository extends MediaRepository {
     config : FileSystemScannerConfigNormalized;
@@ -178,6 +180,154 @@ export class FileSystemRepository extends MediaRepository {
         }
 
         return true;
+    }
+
+    protected getMediaMountConfig ( media : MediaRecord ) : FileSystemMountConfig | null {
+        if ( !isPlayableRecord( media ) ) {
+            return null;
+        }
+
+        const file = media.sources?.[ 0 ]?.id;
+
+        if ( !file ) {
+            return null;
+        }
+
+        return this.getFilePathMount( this.config.mounts, file );
+    }
+
+    async getMediaMount ( media : MediaRecord ) : Promise<MediaMountInfo | null> {
+        const mount = this.getMediaMountConfig( media );
+
+        if ( mount == null ) {
+            return null;
+        }
+
+        return {
+            name: mount.name,
+            displayName: mount.displayName ?? mount.name,
+            mountable: this.config.mountCommand != null,
+        };
+    }
+
+    async mountMedia ( media : MediaRecord ) : Promise<boolean> {
+        const mount = this.getMediaMountConfig( media );
+
+        if ( mount == null || this.config.mountCommand == null ) {
+            return false;
+        }
+
+        return this.runMountCommand( 'mount', this.config.mountCommand, mount );
+    }
+
+    async unmountMedia ( media : MediaRecord ) : Promise<boolean> {
+        const mount = this.getMediaMountConfig( media );
+
+        if ( mount == null || this.config.unmountCommand == null ) {
+            return false;
+        }
+
+        return this.runMountCommand( 'unmount', this.config.unmountCommand, mount );
+    }
+
+    /**
+     * Runs a mount/unmount command for the given mount, always on the local
+     * machine. Resolves to true only when the command exits with code zero,
+     * logging an error otherwise. Concurrency should be handled by the called commands.
+     */
+    protected runMountCommand ( action : 'mount' | 'unmount', command : string | string[], mount : FileSystemMountConfig ) : Promise<boolean> {
+        const logKey = `repositories/${ this.name }/${ action }`;
+
+        const variables : MountCommandVariables = {
+            name: mount.name,
+            path: mount.path,
+            displayName: mount.displayName ?? mount.name,
+            repository: this.name,
+        };
+
+        const env = { ...process.env, ...mountCommandEnvironment( variables ) };
+
+        const timeout = this.config.mountTimeout ?? 30000;
+
+        const commandLabel = typeof command === 'string' ? command : JSON.stringify( command );
+
+        return new Promise<boolean>( resolve => {
+            let settled = false;
+
+            const fail = ( reason : string ) => {
+                if ( settled ) return;
+
+                settled = true;
+
+                this.server.logger.error( logKey, `Failed to ${ action } "${ mount.name }" (${ mount.path }) with command ${ commandLabel }: ${ reason }` );
+
+                resolve( false );
+            };
+
+            let child;
+
+            try {
+                if ( typeof command === 'string' ) {
+                    child = spawn( command, { shell: true, env, stdio: [ 'ignore', 'pipe', 'pipe' ] } );
+                } else {
+                    const [ file, ...args ] = interpolateMountCommand( command, variables );
+
+                    if ( !file ) {
+                        return fail( 'the command is empty.' );
+                    }
+
+                    child = spawn( file, args, { env, stdio: [ 'ignore', 'pipe', 'pipe' ] } );
+                }
+            } catch ( error ) {
+                return fail( error.message );
+            }
+
+            let output = '';
+
+            const collect = ( chunk : Buffer ) => {
+                // Keep only the tail, in case the command is very chatty
+                output = ( output + chunk.toString( 'utf8' ) ).slice( -4000 );
+            };
+
+            child.stdout.on( 'data', collect );
+            child.stderr.on( 'data', collect );
+
+            let timedOut = false;
+
+            const timer = setTimeout( () => {
+                timedOut = true;
+
+                child.kill( 'SIGKILL' );
+            }, timeout );
+
+            child.on( 'error', error => {
+                clearTimeout( timer );
+
+                fail( error.message );
+            } );
+
+            child.on( 'close', ( code, signal ) => {
+                clearTimeout( timer );
+
+                if ( code === 0 && !timedOut ) {
+                    if ( !settled ) {
+                        settled = true;
+
+                        this.server.logger.info( logKey, `Ran the ${ action } command for "${ mount.name }" (${ mount.path }).` );
+
+                        resolve( true );
+                    }
+
+                    return;
+                }
+
+                const status = timedOut
+                    ? `timed out after ${ timeout }ms`
+                    : ( code != null ? `exited with code ${ code }` : `killed by signal ${ signal }` );
+
+                fail( output.trim() ? `${ status }\n${ output.trim() }` : status );
+            } );
+        } );
     }
 
     // TODO How about shows and seasons? They have an internal id but no sources

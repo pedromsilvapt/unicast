@@ -87,6 +87,17 @@ repositories:
     #       - /mnt/sdb
     #       - /mnt/sdc
 
+    # The optional 'mountCommand' and 'unmountCommand' are executed on demand to bring a mount online or offline
+    # (for instance, when a client asks to play media from a mount that is offline and the user confirms it).
+    # Both forms can use the placeholders ${name}, ${mountPath}, ${displayName} and ${repository}, which are also
+    # passed to the command as environment variables. A string is run through the shell, which expands them (quote
+    # them, as in "${mountPath}"; on Windows, cmd.exe uses %mountPath% instead); an array is executed directly,
+    # with the placeholders replaced in each argument.
+    # The operation is considered successful only when the command exits with code 0.
+    #   mountCommand: 'mount "${mountPath}"'
+    #   unmountCommand: [ 'umount', '${mountPath}' ]
+    #   mountTimeout: 30000
+
 ffmpeg:
     # Optional: If ffmpeg is not in the PATH environment variable, set a custom path
     #path: C:\path\to\ffmpeg\bin

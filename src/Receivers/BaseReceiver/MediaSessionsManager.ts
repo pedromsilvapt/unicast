@@ -134,6 +134,9 @@ export class MediaSessionsManager {
     }
 
     async register ( record : PlayableMediaRecord, options : MediaPlayOptions = {} ) : Promise<string> {
+        // Fails when the media's storage is offline (optionally tryng to mount it first)
+        await this.mediaManager.ensureMediaOnline( record, /* mount: */ options.mount === true );
+
         const history = await this.mediaManager.database.tables.history.create( {
             playlistId: options.playlistId,
             playlistPosition: options.playlistPosition,

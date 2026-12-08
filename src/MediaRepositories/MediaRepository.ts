@@ -23,6 +23,12 @@ export interface MatchOverrideResult {
     record : MediaRecord;
 }
 
+export interface MediaMountInfo {
+    name : string;
+    displayName : string;
+    mountable : boolean;
+}
+
 export interface IVirtualRepository {
     name: string;
     displayName: string;
@@ -57,7 +63,33 @@ export interface IMediaRepository {
 
     watch ? ( kind : MediaKind, id : string, watched ?: boolean ) : Promise<void>;
 
+    /**
+     * Whether the storage that holds the record's original sources is online.
+     *
+     * Note: this does not take the source cache into account. Cached sources
+     * are assumed to live on always-on storage, so a record that is cached can
+     * be played even when this returns false, and its mount does not need to be
+     * activated. Callers about to play media should check the cache first, as
+     * `MediaManager.ensureMediaOnline` does.
+     */
     isMediaReachable ( record : MediaRecord ) : Promise<boolean>;
+
+    /**
+     * Describes the storage mount that holds the record's media, or null when
+     * the repository has no notion of mounts for it.
+     */
+    getMediaMount ( record : MediaRecord ) : Promise<MediaMountInfo | null>;
+
+    /**
+     * Brings the storage that holds the record's media online. Resolves to
+     * true only when the operation succeeded.
+     *
+     * Must only be called as the result of an explicit user request, never
+     * automatically.
+     */
+    mountMedia ( record : MediaRecord ) : Promise<boolean>;
+
+    unmountMedia ( record : MediaRecord ) : Promise<boolean>;
 
     getRepositoryPaths ( record : MediaRecord ) : string[];
 
@@ -103,6 +135,18 @@ export abstract class MediaRepository implements IEntity, IMediaRepository {
 
     isMediaReachable ( record : MediaRecord ) : Promise<boolean> {
         return Promise.resolve( true );
+    }
+
+    getMediaMount ( record : MediaRecord ) : Promise<MediaMountInfo | null> {
+        return Promise.resolve( null );
+    }
+
+    mountMedia ( record : MediaRecord ) : Promise<boolean> {
+        return Promise.resolve( false );
+    }
+
+    unmountMedia ( record : MediaRecord ) : Promise<boolean> {
+        return Promise.resolve( false );
     }
 
     abstract getRepositoryPaths ( record : MediaRecord ) : string[];

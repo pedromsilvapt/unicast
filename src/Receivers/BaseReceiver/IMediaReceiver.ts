@@ -56,6 +56,7 @@ export interface MediaPlayOptions {
     mediaId ?: string;
     subtitlesOffset ?: number;
     transcoding ?: any;
+    mount ?: boolean;
 }
 
 export interface IMediaReceiver extends EventEmitter {

@@ -247,7 +247,7 @@ export class KodiReceiver extends BaseReceiver {
         this.checkOrThrow( predicate, error )
     }
 
-    async createPlaySession ( kind : MediaKind, id : string, playlistId ?: string, playlistPosition ?: string | number, timeout : number = 60000 ) {
+    async createPlaySession ( kind : MediaKind, id : string, playlistId ?: string, playlistPosition ?: string | number, mount : boolean | string = false, timeout : number = 60000 ) {
         const record = await this.server.media.get( kind, id );
 
         if ( record == null ) {
@@ -265,6 +265,9 @@ export class KodiReceiver extends BaseReceiver {
             options.playlistId = playlistId;
             options.playlistPosition = +playlistPosition;
         }
+
+        // Only set by clients after explicitly asking the user
+        options.mount = mount === true || mount === 'true';
 
         const session = await this.sessions.register( record, options );
 
