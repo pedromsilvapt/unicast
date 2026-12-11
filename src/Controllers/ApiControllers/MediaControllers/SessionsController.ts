@@ -40,7 +40,8 @@ export class SessionsController extends BaseTableController<HistoryRecord> {
         await super.transformQuery( req );
 
         if ( req.query.filterMedia ) {
-            const media : [ MediaKind, string ][] = req.query.filterMedia.map( id => id.split( ',' ) );
+            const media : [ MediaKind, string ][] = ( req.query.filterMedia as { kind : MediaKind, id : string }[] )
+                .map( ( { kind, id } ) => [ kind, id ] );
 
             const playables = await AsyncStream.from( media )
                 .flatMapConcurrent( ( [ kind, id ] ) => this.server.media.getPlayables( kind, id ), 10 )
