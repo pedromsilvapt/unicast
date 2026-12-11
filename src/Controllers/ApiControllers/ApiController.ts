@@ -20,6 +20,7 @@ import { MediaSourcesCacheController } from './MediaControllers/MediaSourcesCach
 import { CustomActionsController } from './CustomActionsController';
 import { UserRanksController } from './UserRanksController';
 import { SearchController } from './SearchController';
+import { WatchRunsController } from './WatchRunsController';
 import * as sortBy from 'sort-by';
 import * as schema from '@gallant/schema';
 import { Request, Response } from "restify";
@@ -75,6 +76,9 @@ export class ApiController extends BaseController {
 
     @Controller( UserRanksController, '/media/user-ranks' )
     userRanks : UserRanksController;
+
+    @Controller( WatchRunsController, '/media/watch-runs' )
+    watchRuns : WatchRunsController;
 
     @Controller( StorageController, '/storage' )
     storage : StorageController;

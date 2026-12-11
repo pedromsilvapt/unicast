@@ -50,6 +50,7 @@ import {MediaSourceDetails} from "./MediaProviders/MediaSource";
 import {Next, Request, Response} from "restify";
 import * as fs from 'mz/fs';
 import { MediaMountFailed, MediaMountOffline } from './Controllers/ApiControllers/PlayerController';
+import { WatchRunsManager } from './WatchRuns/WatchRunsManager';
 
 export class UnicastServer {
     readonly hooks : Hookable = new Hookable( 'error' );
@@ -447,6 +448,8 @@ export class MediaManager {
 
     watchTracker : MediaWatchTracker;
 
+    watchRuns : WatchRunsManager;
+
     customization : MediaCustomization;
 
     userRanks : MediaUserRanks;
@@ -463,6 +466,7 @@ export class MediaManager {
         this.server = server;
 
         this.watchTracker = new MediaWatchTracker( this );
+        this.watchRuns = new WatchRunsManager( this );
         this.customization = new MediaCustomization( this );
         this.userRanks = new MediaUserRanks( this );
     }
@@ -1409,7 +1413,8 @@ export class MediaWatchTracker {
 
     public excludedReceivers : Set<string> = new Set();
 
-    protected semaphore : Semaphore = new Semaphore( 1 );
+    /** Also used by the watch runs manager, so their updates to the watched flags and counters never interleave */
+    readonly semaphore : Semaphore = new Semaphore( 1 );
 
     constructor ( mediaManager : MediaManager ) {
         this.mediaManager = mediaManager;

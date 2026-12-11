@@ -169,6 +169,9 @@ export class MediaSessionsManager {
 
             const media = await this.mediaManager.get( history.mediaKind, history.mediaId );
 
+            // A new watch cancels a previous manual "unwatched" mark in an active watch run
+            await this.mediaManager.watchRuns.onWatch( media, true );
+
             await this.mediaManager.watchTracker.watch( media );
         }
     }

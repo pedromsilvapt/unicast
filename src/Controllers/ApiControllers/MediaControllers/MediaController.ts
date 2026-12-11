@@ -442,6 +442,9 @@ export abstract class MediaTableController<R extends MediaRecord, T extends Abst
 
         const watched : boolean = req.params.status === 'true';
 
+        // Manual marks are recorded in any active watch run, so they survive recomputing and closing the run
+        await this.server.media.watchRuns.onWatch( media, watched );
+
         await this.server.media.watchTracker.watch( media, watched );
 
         return this.table.get( req.params.id );

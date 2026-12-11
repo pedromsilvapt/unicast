@@ -73,6 +73,9 @@ export { SubtitlesTable, SubtitleRecord };
 import { MediaSourcesCacheTable, MediaSourceCacheRecord, MediaSourceCacheState } from './Tables/MediaSourcesCacheTable';
 export { MediaSourcesCacheTable, MediaSourceCacheRecord, MediaSourceCacheState };
 
+import { WatchRunsTable, WatchRunRecord } from './Tables/WatchRunsTable';
+export { WatchRunsTable, WatchRunRecord };
+
 export class DatabaseKnexLogger {
     protected logger : LoggerInterface;
 
@@ -290,6 +293,8 @@ export class DatabaseTables {
 
     mediaSourcesCache : MediaSourcesCacheTable;
 
+    watchRuns : WatchRunsTable;
+
     constructor ( database : Database ) {
         this.media = new MediaTable( database );
 
@@ -328,6 +333,8 @@ export class DatabaseTables {
         this.storage = new StorageTable( database );
 
         this.mediaSourcesCache = new MediaSourcesCacheTable( database );
+
+        this.watchRuns = new WatchRunsTable( database );
     }
 
     async install () {
@@ -366,6 +373,8 @@ export class DatabaseTables {
         await this.storage.install();
 
         await this.mediaSourcesCache.install();
+
+        await this.watchRuns.install();
     }
 
     tables ( includeHistory: boolean = false ): BaseTable<any>[] {
@@ -387,6 +396,7 @@ export class DatabaseTables {
             this.jobsQueue,
             this.storage,
             this.mediaSourcesCache,
+            this.watchRuns,
         ].flatMap( table => {
             if ( includeHistory ) {
                 return [ table, table.changesHistory ];
