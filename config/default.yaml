@@ -2,6 +2,10 @@ name: unicast
 
 storage: storage
 
+mediaCache:
+    # Optional: folder where media sources are cached (copied) to. When empty, defaults to <storage>/cache/media
+    #path: /mnt/fast-disk/unicast-cache
+
 primaryLanguage: eng
 
 secondaryLanguages: []

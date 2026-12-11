@@ -2,6 +2,11 @@ export default interface Config {
     name: string;
     storage: string;
 
+    mediaCache?: {
+        /** Folder where cached media sources are copied to. Defaults to `<storage>/cache/media` when empty */
+        path?: string;
+    };
+
     primaryLanguage: string;
     secondaryLanguages: string[];
 

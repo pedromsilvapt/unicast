@@ -81,7 +81,7 @@ export class MediaSourceCacheManager {
     }
 
     protected async pruneOrphanFolders () {
-        const root = this.server.storage.getPath( 'cache', 'media' );
+        const root = this.getCacheRoot();
 
         const kinds = await this.readSubFolders( root ).catch( error => {
             if ( error?.code === 'ENOENT' ) return [] as string[];
@@ -345,8 +345,17 @@ export class MediaSourceCacheManager {
             .trim();
     }
 
+    /** Root folder of the cached media: `mediaCache.path` from the config, or `<storage>/cache/media` when empty */
+    getCacheRoot ( ...file : string[] ) : string {
+        const custom = this.server.config.get<string>( 'mediaCache.path', null );
+
+        return custom
+            ? path.resolve( custom, ...file )
+            : this.server.storage.getPath( 'cache', 'media', ...file );
+    }
+
     protected getCacheFolder ( record : PlayableMediaRecord ) : string {
-        return this.server.storage.getPath( 'cache', 'media', record.kind, String( record.id ) );
+        return this.getCacheRoot( record.kind, String( record.id ) );
     }
 
     protected deleteCacheFolder ( record : PlayableMediaRecord ) : Promise<void> {
