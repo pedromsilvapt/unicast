@@ -38,6 +38,8 @@ export class SubtitlesConvertMediaStream extends SubtitlesMediaStream {
     }
 
     async init () {
+        this.language = this.stream.language;
+
         this.size = await streamLength( this.open() );
     }
 

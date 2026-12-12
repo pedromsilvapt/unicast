@@ -94,10 +94,7 @@ export class MessagesFactory {
         
         const defaultLanguage : string = this.sender.receiver.server.config.get<string>( 'primaryLanguage', 'en-US' );
 
-        const language = this.getSubtitlesLanguage( 
-            // TODO
-            ( stream as any ).language || defaultLanguage
-        );
+        const language = this.getSubtitlesLanguage( stream.language || defaultLanguage );
 
         for ( let i = 0; i < preloadedCount; i++ ) {
             let offset = ( options.subtitlesOffset || 0 ) - ( ( preloadedCount - i ) * preloadedOffset );

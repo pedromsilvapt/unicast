@@ -41,6 +41,8 @@ export class SubtitlesPipelineMediaStream extends SubtitlesMediaStream {
 
     async init ( mediaTools : MediaTools ) : Promise<void> {
         await this.original.init( mediaTools );
+
+        this.language = this.original.language;
     }
 
     pipeline () : SubsPipeline {

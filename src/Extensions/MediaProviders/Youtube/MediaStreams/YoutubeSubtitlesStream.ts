@@ -48,6 +48,7 @@ export class YoutubeSubtitlesMediaStream extends SubtitlesMediaStream {
         this.size = await remoteFileSize( this.options.url );
         this.mime = mime.getType( this.options.format );
         this.format = this.options.format;
+        this.language = this.options.language || this.options.translation || null;
 
         // Size should not be bigger than 1MB
         // If it is, then no cache should be made

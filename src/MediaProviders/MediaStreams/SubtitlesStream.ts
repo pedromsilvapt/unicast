@@ -1,6 +1,8 @@
 import { MediaStream, MediaStreamType } from './MediaStream';
-import { SubsPipeline, Pipeline, StreamReader, ParserPipeline, ContextManager, DecoderPipeline, LazyPipeline } from 'subbox';
+import { SubsPipeline, Pipeline, StreamReader, ParserPipeline, ContextManager, DecoderPipeline, LazyPipeline, StdContext, MessageKind, SubLine } from 'subbox';
 import { detect } from 'jschardet';
+import { toArray } from 'data-async-iterators';
+import { detectLanguage } from '../../Subtitles/SubtitlesLanguage';
 import * as path from 'path';
 
 export function replaceExtension ( filename : string, extension : string ) : string {
@@ -24,6 +26,8 @@ export abstract class SubtitlesMediaStream extends MediaStream {
 
     encoding : string = null;
 
+    language : string = null;
+
     async autoDetectEncoding () {
         const reader = this.reader();
 
@@ -37,10 +41,21 @@ export abstract class SubtitlesMediaStream extends MediaStream {
         this.encoding = detect( content ).encoding;
     }
 
+    async autoDetectLanguage () : Promise<string> {
+        const messages = await toArray( this.pipeline().run( new StdContext() ) );
+
+        const lines = messages.filter( s => s.kind == MessageKind.Data ).map( s => ( s.payload as SubLine ).text );
+
+        const text = lines.join( '\n' );
+
+        return detectLanguage( text );
+    }
+
     toJSON () {
         return {
             ...super.toJSON(),
-            format: this.format
+            format: this.format,
+            language: this.language
         };
     }
 

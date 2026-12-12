@@ -9,7 +9,7 @@ import * as fs from 'mz/fs';
 import { ISubtitle } from "../../../Subtitles/Providers/ISubtitlesProvider";
 import * as shorthash from 'shorthash';
 import { Pipeline, ParserPipeline, FileReader, DecoderPipeline, StdContext, SubsMessageProtocol, SubLine, MessageProtocol, MessageKind } from 'subbox';
-import * as franc from 'franc';
+import { detectLanguage } from "../../../Subtitles/SubtitlesLanguage";
 import { toArray } from 'data-async-iterators';
 
 export interface ILocalFileSystemSubtitle extends ILocalSubtitle {
@@ -38,7 +38,7 @@ export class FileSystemSubtitlesRepository implements ISubtitlesRepository<ILoca
 
         const text = lines.join( '\n' );
 
-        return franc( text );
+        return detectLanguage( text );
     }
 
     getMediaFile ( media : MediaRecord ) : string {
