@@ -93,7 +93,7 @@ docker:
     ARG INTERFACE_TAG=''
 
     # Install runtime dependencies on the image
-    RUN apk add ffmpeg micro
+    RUN apk add ffmpeg micro openssh-client
 
     # Copy before setting the workdir to the application
     COPY (+artifacts/publish --ALPINE 1 --INTERFACE_TAG=$INTERFACE_TAG) bin
