@@ -29,6 +29,9 @@ export interface ISubtitlesRepository<S extends ILocalSubtitle = ILocalSubtitle>
 
     rename ? ( media : MediaRecord, subtitle : S, name : string ) : Promise<S>;
 
+    /** Creates a copy of the subtitle, with a counter appended to the subtitle's own name (not the media's) */
+    duplicate ? ( media : MediaRecord, subtitle : S ) : Promise<S>;
+
     delete ( media : MediaRecord, subtitle : S ) : Promise<void>;
 }
 

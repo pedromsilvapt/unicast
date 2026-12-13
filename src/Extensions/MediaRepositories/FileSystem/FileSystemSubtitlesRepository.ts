@@ -181,6 +181,32 @@ export class FileSystemSubtitlesRepository implements ISubtitlesRepository<ILoca
         };
     }
 
+    async duplicate ( media : MediaRecord, subtitle : ILocalFileSystemSubtitle ) : Promise<ILocalFileSystemSubtitle> {
+        const folder = path.dirname( this.getMediaFile( media ) );
+
+        const extension = path.extname( subtitle.file );
+
+        // Append the counter to the subtitle's own name (Movie.eng.srt -> Movie.eng-1.srt), so that
+        // any suffix after the video name is preserved
+        const prefix = path.join( folder, path.basename( subtitle.file, extension ) );
+
+        let file = prefix + '-1' + extension;
+
+        let index = 1;
+
+        while ( await fs.exists( file ) ) file = prefix + '-' + ++index + extension;
+
+        await fs.writeFile( file, await fs.readFile( path.join( folder, subtitle.file ) ) );
+
+        return {
+            id: shorthash.unique( file ),
+            format: extension,
+            language: subtitle.language,
+            releaseName: path.basename( file, extension ),
+            file: path.basename( file )
+        };
+    }
+
     async delete ( media : MediaRecord, subtitle : ILocalFileSystemSubtitle ) : Promise<void> {
         const folder = path.dirname( this.getMediaFile( media ) );
 

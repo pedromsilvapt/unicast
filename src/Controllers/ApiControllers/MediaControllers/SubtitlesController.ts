@@ -135,6 +135,27 @@ export class SubtitlesController extends BaseController {
         return await this.server.subtitles.rename( media, subtitles, req.body.releaseName );
     }
 
+    @Route( 'post', '/:kind/:id/local/:sub/duplicate' )
+    async duplicate ( req : Request, res : Response ) : Promise<ILocalSubtitle[]> {
+        const media = await this.server.media.get( req.params.kind as MediaKind, req.params.id );
+
+        if ( !isPlayableRecord( media ) ) {
+            throw new InvalidArgumentError( `Invalid media type ${ media.kind }.` );
+        }
+
+        const subtitle = await this.server.subtitles.get( media, req.params.sub );
+
+        if ( !subtitle ) {
+            throw new NotFoundError( 'Requested subtitle was not found.' );
+        }
+
+        await this.server.subtitles.duplicate( media, subtitle );
+
+        this.server.providers.forget( media.sources );
+
+        return this.server.subtitles.list( media );
+    }
+
     protected async synchronizeSubtitle ( req : Request, mode : 'local' | 'remote', media : PlayableMediaRecord, subtitleFile : ILocalSubtitle, additionalSubtitles: ILocalSubtitle[], command: string ) : Promise<string> {
         const streams = await this.server.media.getStreams( media, { writeCache: false } );
 

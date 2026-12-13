@@ -1663,6 +1663,16 @@ Renames a local subtitle's release name.
 | **Body**      | `{ releaseName: string }` |
 | **Response**  | `ILocalSubtitle`          |
 
+### `POST /api/media/subtitles/:kind/:id/local/:sub/duplicate`
+
+Creates a copy of a local subtitle, with a counter appended to the name (e.g. `Movie-1.srt`).
+
+|               | Type                |
+| ------------- | ------------------- |
+| **Query**     | None                |
+| **Body**      | None                |
+| **Response**  | `ILocalSubtitle[]`  |
+
 ### `GET /api/media/subtitles/:kind/:id/local/:sub/synchronize/:command`
 
 Generates a synchronization URI for a local subtitle.

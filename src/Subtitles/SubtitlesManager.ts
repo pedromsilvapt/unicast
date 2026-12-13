@@ -128,6 +128,26 @@ export class SubtitlesManager {
         }
     }
 
+    async duplicate ( media : MediaRecord, subtitle : ILocalSubtitle ) : Promise<ILocalSubtitle> {
+        const mediaRepository = this.server.repositories.get( media.repository );
+
+        // Subtitles that live in the fallback repository must be duplicated there
+        const isFallback = !mediaRepository || !mediaRepository.subtitles || !mediaRepository.subtitles.canWrite
+            || await this.repository.has( media, subtitle.id );
+
+        if ( !isFallback && mediaRepository.subtitles.duplicate ) {
+            return mediaRepository.subtitles.duplicate( media, subtitle );
+        }
+
+        // Local formats have a leading dot (from `path.extname`), while `store` expects it without.
+        // The repository appends a counter to the name if a file with it already exists.
+        return this.store( media, {
+            releaseName: subtitle.releaseName,
+            format: subtitle.format.replace( /^\./, '' ),
+            language: subtitle.language,
+        } as ISubtitle, await this.read( media, subtitle ) );
+    }
+
     async delete ( media : MediaRecord, subtitle : ILocalSubtitle ) : Promise<void> {
         const mediaRepository = this.server.repositories.get( media.repository );
 
