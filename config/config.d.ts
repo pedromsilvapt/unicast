@@ -60,6 +60,13 @@ export default interface Config {
         };
     };
 
+    subtitles?: {
+        /** Append the language to the file name of subtitles downloaded from a provider (`Movie.eng.srt`). Defaults to false */
+        appendLanguage?: boolean;
+
+        [ other : string ] : any;
+    };
+
     mpv: {
         path: string;
         command: string;

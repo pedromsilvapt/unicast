@@ -49,7 +49,10 @@ export class EmbeddedSubtitlesProvider implements ISubtitlesProvider<IEmbeddedSu
                 if ( await fs.exists( videoPath ) ) {
                     const metadata = await this.server.mediaTools.probe( videoPath );
 
-                    const subtitles = metadata.tracks.filter( track => track.type === 'subtitle' );
+                    // ffprobe reports ISO 639-2 codes, and `und` (undetermined) for tracks without a language
+                    const subtitles = metadata.tracks
+                        .filter( track => track.type === 'subtitle' )
+                        .map( track => track.language === 'und' ? { ...track, language: null } : track );
 
                     const stat = await fs.stat( videoPath );
 

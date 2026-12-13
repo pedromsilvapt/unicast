@@ -1,4 +1,4 @@
-import { ISubtitlesRepository } from "../../../Subtitles/SubtitlesRepository";
+import { ISubtitlesRepository, StoreSubtitleOptions } from "../../../Subtitles/SubtitlesRepository";
 import { MediaRecord, PlayableMediaRecord } from "../../../MediaRecord";
 import { ILocalSubtitle } from "../../../Subtitles/SubtitlesManager";
 import * as path from 'path';
@@ -9,7 +9,7 @@ import * as fs from 'mz/fs';
 import { ISubtitle } from "../../../Subtitles/Providers/ISubtitlesProvider";
 import * as shorthash from 'shorthash';
 import { Pipeline, ParserPipeline, FileReader, DecoderPipeline, StdContext, SubsMessageProtocol, SubLine, MessageProtocol, MessageKind } from 'subbox';
-import { detectLanguage } from "../../../Subtitles/SubtitlesLanguage";
+import { detectLanguage, getConfiguredLanguages, setFilenameLanguage } from "../../../Subtitles/SubtitlesLanguage";
 import { toArray } from 'data-async-iterators';
 
 export interface ILocalFileSystemSubtitle extends ILocalSubtitle {
@@ -106,12 +106,25 @@ export class FileSystemSubtitlesRepository implements ISubtitlesRepository<ILoca
         return Promise.resolve( fs.createReadStream( file ) );
     }
 
-    async store ( media : MediaRecord, subtitle : ISubtitle, data : NodeJS.ReadableStream | Buffer ) : Promise<ILocalFileSystemSubtitle> {
+    async store ( media : MediaRecord, subtitle : ISubtitle, data : NodeJS.ReadableStream | Buffer, options ?: StoreSubtitleOptions ) : Promise<ILocalFileSystemSubtitle> {
         const extension = '.' + ( subtitle.format || 'srt' ).toLowerCase();
 
         const video = this.getMediaFile( media );
 
-        const prefix = path.join( path.dirname( video ), path.basename( video, path.extname( video ) ) );
+        const language = subtitle.language || null;
+
+        const appendLanguage = options?.appendLanguage ?? this.server.config.get<boolean>( 'subtitles.appendLanguage', false );
+
+        let name = path.basename( video, path.extname( video ) );
+
+        // `Movie` -> `Movie.eng`, unless the name already declares a language. The counter below goes after it (`Movie.eng-1.srt`)
+        if ( appendLanguage && language ) {
+            const extraLanguages = getConfiguredLanguages( this.server.config );
+
+            name = path.basename( setFilenameLanguage( name + extension, language, extraLanguages ), extension );
+        }
+
+        const prefix = path.join( path.dirname( video ), name );
 
         let file = prefix + extension;
 
@@ -130,7 +143,7 @@ export class FileSystemSubtitlesRepository implements ISubtitlesRepository<ILoca
         return {
             id: shorthash.unique( file ),
             format: path.extname( file ),
-            language: null,
+            language: language,
             releaseName: path.basename( file, path.extname( file ) ),
             file: path.basename( file )
         };

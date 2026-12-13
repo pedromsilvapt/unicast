@@ -110,6 +110,11 @@ ffmpeg:
     # Very rarely needs to be used, can be left as false most of the time
     #externalFilterScripts: false
 
+subtitles:
+    # When true, subtitles downloaded from a provider are saved next to the video with their language
+    # appended to the file name (Movie.eng.srt instead of Movie.srt). Names that already declare a language are kept
+    appendLanguage: false
+
 mpv:
     cmd: mpv
     # If your mpv command is not in the PATH environment variable, you can specify it's location here

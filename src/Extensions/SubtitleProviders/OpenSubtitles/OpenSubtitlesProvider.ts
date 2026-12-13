@@ -7,6 +7,7 @@ import * as isSubtitle from 'is-subtitle';
 import * as got from 'got';
 import { UnicastServer } from '../../../UnicastServer';
 import { Semaphore } from 'data-semaphore';
+import { toIso6392 } from './Languages';
 
 export type MediaRecord = TvShowMediaRecord | TvEpisodeMediaRecord | TvSeasonMediaRecord | MovieMediaRecord | CustomMediaRecord;
 
@@ -116,7 +117,7 @@ export class OpenSubtitlesProvider implements ISubtitlesProvider<IOpenSubtitlesR
                 releaseName: result.attributes.release || '', // result.attributes.files[0].file_name || '',
                 encoding: 'utf-8',
                 format: 'srt',
-                language: result.attributes.language,
+                language: toIso6392( result.attributes.language ),
                 downloads: +result.attributes.download_count + result.attributes.new_download_count,
                 publishedAt: new Date( result.attributes.upload_date ),
                 files: result.attributes.files,

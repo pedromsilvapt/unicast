@@ -12,6 +12,11 @@ export interface IDatabaseLocalSubtitle extends ILocalSubtitle {
     mediaId : string,
 }
 
+export interface StoreSubtitleOptions {
+    /** Append the subtitle's language to the file name. Defaults to the `subtitles.appendLanguage` config */
+    appendLanguage ?: boolean;
+}
+
 export interface ISubtitlesRepository<S extends ILocalSubtitle = ILocalSubtitle> {
     readonly canWrite : boolean;
 
@@ -23,7 +28,7 @@ export interface ISubtitlesRepository<S extends ILocalSubtitle = ILocalSubtitle>
 
     read ( media : MediaRecord, subtitle : S ) : Promise<NodeJS.ReadableStream>;
 
-    store ( media : MediaRecord, subtitle : ISubtitle, data : Buffer | NodeJS.ReadableStream ) : Promise<S>;
+    store ( media : MediaRecord, subtitle : ISubtitle, data : Buffer | NodeJS.ReadableStream, options ?: StoreSubtitleOptions ) : Promise<S>;
 
     update ( media : MediaRecord, subtitle : S, data : Buffer | NodeJS.ReadableStream ) : Promise<S>;
 
@@ -78,7 +83,7 @@ export class FallbackSubtitlesRepository implements ISubtitlesRepository<IDataba
         return this.table.find( ( query ) => query.where( { mediaId: media.id, mediaKind: media.kind } ) );
     }
 
-    async store ( media : MediaRecord, subtitle : ISubtitle, data : Buffer | NodeJS.ReadableStream ) : Promise<IDatabaseLocalSubtitle> {
+    async store ( media : MediaRecord, subtitle : ISubtitle, data : Buffer | NodeJS.ReadableStream, options ?: StoreSubtitleOptions ) : Promise<IDatabaseLocalSubtitle> {
         const extension = '.' + ( subtitle.format || 'srt' ).toLowerCase();
 
         const folder = this.folder;

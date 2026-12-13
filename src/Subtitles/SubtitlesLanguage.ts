@@ -42,6 +42,11 @@ const KNOWN_LANGUAGES : Set<string> = new Set( [ ...FRANC_LANGUAGES, ...ISO_LANG
 const FILENAME_LANGUAGE = /^([a-z]{3})(-[A-Za-z]{2,4})?$/;
 
 /**
+ * Counter appended to a subtitle file name when another with the same name already exists (`Movie.eng-1.srt`)
+ */
+const FILENAME_COUNTER = /-\d+$/;
+
+/**
  * Detects the language of the given text, returning its ISO 639-3 code (`eng`, `por`, ...),
  * or null if it could not be determined
  */
@@ -53,6 +58,7 @@ export function detectLanguage ( text : string ) : string | null {
 
 /**
  * Returns the language declared in a subtitle file name (`Movie.eng.forced.srt` -> `eng`), if any.
+ * A trailing counter is ignored (`Movie.eng-1.srt` -> `eng`).
  * Only known ISO codes and the given extra languages (matched case-insensitively, in any format, like `pob` or
  * `pt-BR`) are accepted, so other segments (`forced`, `sdh`, `1080p`, ...) are skipped
  */
@@ -65,7 +71,9 @@ export function getFilenameLanguage ( filename : string, extraLanguages : Iterab
 
     const segments = path.basename( filename, path.extname( filename ) ).split( '.' );
 
-    for ( const segment of segments ) {
+    for ( let segment of segments ) {
+        segment = segment.replace( FILENAME_COUNTER, '' );
+
         if ( extras.has( segment.toLowerCase() ) ) {
             return segment;
         }

@@ -2,7 +2,7 @@ import { SubtitlesProvidersManager } from "./ProvidersManager";
 import { UnicastServer } from "../UnicastServer";
 import { ISubtitle } from "./Providers/ISubtitlesProvider";
 import { MediaRecord } from "../MediaRecord";
-import { FallbackSubtitlesRepository, IDatabaseLocalSubtitle } from "./SubtitlesRepository";
+import { FallbackSubtitlesRepository, IDatabaseLocalSubtitle, StoreSubtitleOptions } from "./SubtitlesRepository";
 import * as fs from 'mz/fs';
 import { saveStreamTo } from "../ArtworkCache";
 
@@ -80,7 +80,7 @@ export class SubtitlesManager {
         return this.store( media, subtitle, reader );
     }
 
-    async store ( media : MediaRecord, subtitle : ISubtitle, body ?: Buffer | NodeJS.ReadableStream ) : Promise<ILocalSubtitle> {
+    async store ( media : MediaRecord, subtitle : ISubtitle, body ?: Buffer | NodeJS.ReadableStream, options ?: StoreSubtitleOptions ) : Promise<ILocalSubtitle> {
         if ( !body ) {
             body = await this.providers.download( subtitle );
         }
@@ -88,11 +88,11 @@ export class SubtitlesManager {
         const mediaRepository = this.server.repositories.get( media.repository );
 
         if ( !mediaRepository || !mediaRepository.subtitles ) {
-            return this.repository.store( media, subtitle, body );
+            return this.repository.store( media, subtitle, body, options );
         } else if ( mediaRepository.subtitles.canWrite ) {
-            return mediaRepository.subtitles.store( media, subtitle, body );
+            return mediaRepository.subtitles.store( media, subtitle, body, options );
         } else {
-            return this.repository.store( media, subtitle, body );
+            return this.repository.store( media, subtitle, body, options );
         }
     }
 
@@ -141,11 +141,12 @@ export class SubtitlesManager {
 
         // Local formats have a leading dot (from `path.extname`), while `store` expects it without.
         // The repository appends a counter to the name if a file with it already exists.
+        // A copy keeps the original's naming, so the language is never appended to it.
         return this.store( media, {
             releaseName: subtitle.releaseName,
             format: subtitle.format.replace( /^\./, '' ),
             language: subtitle.language,
-        } as ISubtitle, await this.read( media, subtitle ) );
+        } as ISubtitle, await this.read( media, subtitle ), { appendLanguage: false } );
     }
 
     async delete ( media : MediaRecord, subtitle : ILocalSubtitle ) : Promise<void> {
