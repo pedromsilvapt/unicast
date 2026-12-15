@@ -39,6 +39,16 @@ export default interface Config {
         }[]
     }[];
 
+    /** Commands run on server events */
+    hooks?: {
+        onStart?: string;
+        onClose?: string;
+        /** Command run (delayed) when a play session fails to start. A string runs through the shell, an array is executed directly */
+        onPlayError?: string | string[];
+        /** Seconds to wait before running onPlayError (a successful play of the same media on the same receiver cancels it). Defaults to 30 */
+        onPlayErrorDelay?: number;
+    };
+
     providers: {
         name: string;
         type: string;

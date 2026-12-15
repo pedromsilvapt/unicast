@@ -28,6 +28,8 @@ import { SmartCollectionsManager } from './SmartCollections/SmartCollectionsMana
 import { CustomActionsManager } from './CustomActions/CustomActionsManager';
 import { MediaSourceCacheManager } from './MediaSourcesCache/MediaSourceCacheManager';
 import { exec } from "mz/child_process";
+import { spawn } from "child_process";
+import { interpolatePlayErrorCommand, playErrorCommandEnvironment, PlayErrorCommandVariables } from "./PlayErrorCommand";
 import { ToolsManager } from "./Tools/ToolsManager";
 import { ExtensionsManager } from "./ExtensionsManager";
 import { Tool } from './Tools/Tool';
@@ -2116,13 +2118,18 @@ export class CommandsManager {
     server : UnicastServer;
 
     events : {
-        [ key : string ]: string
+        [ key : string ]: string | string[] | number
     } = {};
+
+    /**
+     * Play error commands waiting to run, keyed by receiver and media (see `playErrorKey`)
+     */
+    protected pendingPlayErrors : Map<string, { timer : NodeJS.Timeout, variables : PlayErrorCommandVariables }> = new Map();
 
     constructor ( server : UnicastServer ) {
         this.server = server;
 
-        this.events = this.server.config.get<any>( 'execute', {} );
+        this.events = this.server.config.get<any>( 'hooks', {} ) ?? {};
 
         this.server.onStart.subscribe( this.onStart.bind( this ) );
         this.server.onClose.subscribe( this.onClose.bind( this ) );
@@ -2130,7 +2137,132 @@ export class CommandsManager {
 
     runHooks ( binding : string ) {
         if ( binding in this.events && this.events[ binding ] ) {
-            exec( this.events[ binding ] );
+            exec( this.events[ binding ] as string );
+        }
+    }
+
+    protected playErrorKey ( device : string, mediaKind : string, mediaId : string ) : string {
+        return `${ device }\0${ mediaKind }\0${ mediaId }`;
+    }
+
+    /**
+     * Schedules the `hooks.onPlayError` command (if configured) to run after
+     * `hooks.onPlayErrorDelay` seconds (30 by default). A successful play of the
+     * same media on the same receiver before then cancels it (see `cancelPlayErrorHook`).
+     * Further failures while it is pending only update the variables passed to
+     * the command, without postponing it.
+     */
+    schedulePlayErrorHook ( variables : PlayErrorCommandVariables ) {
+        if ( !this.events.onPlayError ) {
+            return;
+        }
+
+        const key = this.playErrorKey( variables.device, variables.mediaKind, variables.mediaId );
+
+        const pending = this.pendingPlayErrors.get( key );
+
+        if ( pending != null ) {
+            pending.variables = variables;
+
+            return;
+        }
+
+        const delay = typeof this.events.onPlayErrorDelay === 'number' ? this.events.onPlayErrorDelay : 30;
+
+        const entry = {
+            variables,
+            timer: setTimeout( () => {
+                this.pendingPlayErrors.delete( key );
+
+                this.runPlayErrorHook( entry.variables );
+            }, Math.max( delay, 0 ) * 1000 ),
+        };
+
+        entry.timer.unref();
+
+        this.pendingPlayErrors.set( key, entry );
+    }
+
+    /**
+     * Cancels a pending play error command for this media and receiver, if any.
+     */
+    cancelPlayErrorHook ( device : string, mediaKind : string, mediaId : string ) {
+        const key = this.playErrorKey( device, mediaKind, mediaId );
+
+        const pending = this.pendingPlayErrors.get( key );
+
+        if ( pending != null ) {
+            clearTimeout( pending.timer );
+
+            this.pendingPlayErrors.delete( key );
+
+            this.server.logger.debug( 'hooks/onPlayError', `Play of ${ mediaKind } ${ mediaId } on "${ device }" succeeded, skipping the play error command.` );
+        }
+    }
+
+    /**
+     * Runs the `hooks.onPlayError` command without waiting for it. A string
+     * is run through the shell, an array is executed directly with its
+     * placeholders replaced. The variables are also passed as environment
+     * variables. Never throws: failures are only logged.
+     */
+    runPlayErrorHook ( variables : PlayErrorCommandVariables ) {
+        const logKey = 'hooks/onPlayError';
+
+        const command = this.events.onPlayError as string | string[];
+
+        if ( !command ) {
+            return;
+        }
+
+        const commandLabel = typeof command === 'string' ? command : JSON.stringify( command );
+
+        const fail = ( reason : string ) => {
+            this.server.logger.error( logKey, `Play error command ${ commandLabel } failed: ${ reason }` );
+        };
+
+        try {
+            const env = { ...process.env, ...playErrorCommandEnvironment( variables ) };
+
+            let child;
+
+            if ( typeof command === 'string' ) {
+                child = spawn( command, { shell: true, env, stdio: [ 'ignore', 'pipe', 'pipe' ] } );
+            } else {
+                const [ file, ...args ] = interpolatePlayErrorCommand( command, variables );
+
+                if ( !file ) {
+                    return fail( 'the command is empty.' );
+                }
+
+                child = spawn( file, args, { env, stdio: [ 'ignore', 'pipe', 'pipe' ] } );
+            }
+
+            let output = '';
+
+            const collect = ( chunk : Buffer ) => {
+                // Keep only the tail, in case the command is very chatty
+                output = ( output + chunk.toString( 'utf8' ) ).slice( -4000 );
+            };
+
+            child.stdout.on( 'data', collect );
+            child.stderr.on( 'data', collect );
+
+            child.on( 'error', error => fail( error.message ) );
+
+            child.on( 'close', ( code, signal ) => {
+                if ( code === 0 ) {
+                    this.server.logger.info( logKey, `Ran the play error command for ${ variables.mediaKind } ${ variables.mediaId } on "${ variables.device }".` );
+
+                    return;
+                }
+
+                const status = code != null ? `exited with code ${ code }` : `killed by signal ${ signal }`;
+
+                fail( output.trim() ? `${ status }\n${ output.trim() }` : status );
+            } );
+        } catch ( error ) {
+            fail( error?.message ?? String( error ) );
         }
     }
 
@@ -2139,6 +2271,12 @@ export class CommandsManager {
     }
 
     onClose () {
+        for ( const { timer } of this.pendingPlayErrors.values() ) {
+            clearTimeout( timer );
+        }
+
+        this.pendingPlayErrors.clear();
+
         return this.runHooks( 'onClose' );
     }
 }

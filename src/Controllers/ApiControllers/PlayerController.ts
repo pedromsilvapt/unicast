@@ -3,8 +3,8 @@ import { Request, Response } from "restify";
 import { PlaylistsController } from "./PlaylistsController";
 import { MediaSourceDetails } from "../../MediaProviders/MediaSource";
 import { InvalidArgumentError, HttpError, NotFoundError } from 'restify-errors';
-import { MediaPlayOptions, ReceiverStatus } from "../../Receivers/BaseReceiver/IMediaReceiver";
-import { MediaKind, MediaRecord, isPlayableRecord } from "../../MediaRecord";
+import { IMediaReceiver, MediaPlayOptions, ReceiverStatus } from "../../Receivers/BaseReceiver/IMediaReceiver";
+import { MediaKind, MediaRecord, PlayableMediaRecord, isPlayableRecord } from "../../MediaRecord";
 import * as Case from 'case';
 import { MediaStreamSelectors } from '../../MediaProviders/MediaStreams/MediaStreamSelectors';
 import * as mime from 'mime';
@@ -120,9 +120,7 @@ export class PlayerController extends BaseController {
 
             const [ record, options ] = next.orElseThrow( () => new NoMediaFound() );
 
-            const session = await device.sessions.register( record, { ...options, mount: isMountRequested( req ) } );
-
-            return this.preprocessStatus( req, await device.play( session ) );
+            return this.startSession( req, device, record, { ...options, mount: isMountRequested( req ) } );
         } else {
             throw new InvalidDeviceArgumentError( req.params.device );
         }
@@ -137,9 +135,7 @@ export class PlayerController extends BaseController {
 
             const [ record, options ] = next.orElseThrow( () => new NoMediaFound() );
 
-            const session = await device.sessions.register( record, { ...options, mount: isMountRequested( req ) } );
-
-            return this.preprocessStatus( req, await device.play( session ) );
+            return this.startSession( req, device, record, { ...options, mount: isMountRequested( req ) } );
         } else {
             throw new InvalidDeviceArgumentError( req.params.device );
         }
@@ -218,9 +214,7 @@ export class PlayerController extends BaseController {
 
             options.mount = isMountRequested( req );
 
-            const session = await device.sessions.register( record, options );
-
-            return this.preprocessStatus( req, await device.play( session ) );
+            return this.startSession( req, device, record, options );
         } else {
             throw new InvalidDeviceArgumentError( req.params.device );
         }
@@ -239,9 +233,7 @@ export class PlayerController extends BaseController {
                 throw new NoMediaFound();
             }
 
-            const session = await device.sessions.register( record, { mount: isMountRequested( req ) } );
-
-            return this.preprocessStatus( req, await device.play( session ) );
+            return this.startSession( req, device, record, { mount: isMountRequested( req ) } );
 
         } else {
             throw new InvalidDeviceArgumentError( req.params.device );
@@ -315,6 +307,35 @@ export class PlayerController extends BaseController {
         } else {
             throw new InvalidDeviceArgumentError( req.params.device );
         }
+    }
+
+    /**
+     * Registers a new session for the record and starts playing it on the device.
+     * When that fails, the `hooks.onPlayError` command is scheduled to run later;
+     * a successful play of the same media on the same device cancels it.
+     */
+    protected async startSession ( req, device : IMediaReceiver, record : PlayableMediaRecord, options : MediaPlayOptions ) : Promise<ReceiverStatus> {
+        let status : ReceiverStatus;
+
+        try {
+            const session = await device.sessions.register( record, options );
+
+            status = await device.play( session );
+        } catch ( error ) {
+            this.server.commands.schedulePlayErrorHook( {
+                device: device.name,
+                mediaKind: record?.kind,
+                mediaId: record?.id,
+                mediaTitle: record?.title,
+                error: error?.message ?? String( error ),
+            } );
+
+            throw error;
+        }
+
+        this.server.commands.cancelPlayErrorHook( device.name, record?.kind, record?.id );
+
+        return this.preprocessStatus( req, status );
     }
 
     protected async preprocessStatus ( req, status : ReceiverStatus ) : Promise<ReceiverStatus> {

@@ -58,6 +58,23 @@ receivers:
     #     type: chromecast
 
 
+# Optional commands executed on certain server events
+#hooks:
+    # Run when the server starts and closes (always through the shell)
+    #   onStart: 'caffeine'
+    #   onClose: 'caffeine -appexit'
+
+    # Run when a play session fails to start on a receiver. It is delayed by 'onPlayErrorDelay' seconds (30 by
+    # default), and skipped if the same media is played successfully on the same receiver in the meantime; repeated
+    # failures while it is pending don't postpone it, it simply receives the latest error.
+    # The placeholders ${device}, ${mediaKind}, ${mediaId}, ${mediaTitle} and ${error} are also passed to the command
+    # as environment variables. A string is run through the shell, which expands them (quote them, as in "${device}";
+    # on Windows, cmd.exe uses %device% instead); an array is executed directly, with the placeholders replaced in
+    # each argument.
+    #   onPlayError: 'notify-send "Unicast" "Failed to play ${mediaTitle} on ${device}: ${error}"'
+    #   onPlayError: [ '/usr/local/bin/on-play-error', '${device}', '${error}' ]
+    #   onPlayErrorDelay: 30
+
 repositories:
     # An array of repositories containing the media files. The only repository currently supported is the filesystem one~~
     # The 'content' property can be either 'tvshows' or 'movies'
