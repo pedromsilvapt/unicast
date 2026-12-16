@@ -28,7 +28,25 @@ export class SubtitlesManager {
         this.repository = new FallbackSubtitlesRepository( server );
     }
 
-    async get ( media : MediaRecord, id : string ) : Promise<ILocalSubtitle> {
+    /**
+     * Subtitles kept by the media repository live next to the media's original
+     * files. Makes sure the storage holding them is online, throwing a
+     * `MediaMountOffline` error otherwise (or mounting it first, when `mount`
+     * is true and the storage can be mounted).
+     *
+     * `mount` must only be true when the user explicitly asked for it.
+     */
+    async ensureReachable ( media : MediaRecord, mount : boolean = false ) : Promise<void> {
+        const mediaRepository = this.server.repositories.get( media.repository );
+
+        if ( mediaRepository && mediaRepository.subtitles ) {
+            await this.server.media.ensureRepositoryOnline( media, mount );
+        }
+    }
+
+    async get ( media : MediaRecord, id : string, mount : boolean = false ) : Promise<ILocalSubtitle> {
+        await this.ensureReachable( media, mount );
+
         const mediaRepository = this.server.repositories.get( media.repository );
 
         if ( !mediaRepository || !mediaRepository.subtitles ) {
@@ -45,7 +63,9 @@ export class SubtitlesManager {
         }
     }
 
-    async list ( media : MediaRecord ) : Promise<ILocalSubtitle[]> {
+    async list ( media : MediaRecord, mount : boolean = false ) : Promise<ILocalSubtitle[]> {
+        await this.ensureReachable( media, mount );
+
         const mediaRepository = this.server.repositories.get( media.repository );
 
         if ( !mediaRepository || !mediaRepository.subtitles ) {
@@ -81,6 +101,8 @@ export class SubtitlesManager {
     }
 
     async store ( media : MediaRecord, subtitle : ISubtitle, body ?: Buffer | NodeJS.ReadableStream, options ?: StoreSubtitleOptions ) : Promise<ILocalSubtitle> {
+        await this.ensureReachable( media );
+
         if ( !body ) {
             body = await this.providers.download( subtitle );
         }
@@ -103,6 +125,8 @@ export class SubtitlesManager {
     }
 
     async update ( media : MediaRecord, subtitle : ILocalSubtitle, data : Buffer | NodeJS.ReadableStream ) : Promise<ILocalSubtitle> {
+        await this.ensureReachable( media );
+
         const mediaRepository = this.server.repositories.get( media.repository );
 
         if ( !mediaRepository || !mediaRepository.subtitles ) {
@@ -115,6 +139,8 @@ export class SubtitlesManager {
     }
 
     async rename ( media : MediaRecord, subtitle : ILocalSubtitle, name : string ) : Promise<ILocalSubtitle> {
+        await this.ensureReachable( media );
+
         const mediaRepository = this.server.repositories.get( media.repository );
 
         if ( !mediaRepository || !mediaRepository.subtitles || !mediaRepository.subtitles.canWrite ) {
@@ -150,6 +176,8 @@ export class SubtitlesManager {
     }
 
     async delete ( media : MediaRecord, subtitle : ILocalSubtitle ) : Promise<void> {
+        await this.ensureReachable( media );
+
         const mediaRepository = this.server.repositories.get( media.repository );
 
         if ( !mediaRepository || !mediaRepository.subtitles ) {
@@ -162,6 +190,8 @@ export class SubtitlesManager {
     }
 
     async read ( media : MediaRecord, subtitle : ILocalSubtitle ) : Promise<NodeJS.ReadableStream> {
+        await this.ensureReachable( media );
+
         const mediaRepository = this.server.repositories.get( media.repository );
 
         if ( !mediaRepository || !mediaRepository.subtitles ) {

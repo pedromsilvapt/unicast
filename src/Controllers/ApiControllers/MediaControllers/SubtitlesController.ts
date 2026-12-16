@@ -14,6 +14,7 @@ import { ManagerSearchOptions } from '../../../Subtitles/ProvidersManager';
 import { MediaTools } from '../../../MediaTools';
 import { collect, groupingBy } from 'data-collectors';
 import { ExternalSynchronizeCommand } from '../../../Subtitles/Validate/ExternalSynchronize';
+import { isMountRequested } from '../PlayerController';
 
 export class SubtitlesController extends BaseController {
     protected validateSemaphore : Semaphore = new Semaphore( 1 );
@@ -62,10 +63,14 @@ export class SubtitlesController extends BaseController {
     async listLocal ( req : Request, res : Response ) : Promise<IGroupedLocalSubtitle[] | ILocalSubtitle[]> {
         const media = await this.server.media.get( req.params.kind, req.params.id );
 
+        // Asks for the storage to be mounted when it is offline. Once the first
+        // media mounts it, the others sharing that storage are already online
+        const mount = isMountRequested( req );
+
         const results: IGroupedLocalSubtitle[] = [];
 
         for ( const playableMedia of await this.getSubtitleMediaGroups( media ) ) {
-            results.push( { media: playableMedia, subtitles: await this.server.subtitles.list( playableMedia ) } );
+            results.push( { media: playableMedia, subtitles: await this.server.subtitles.list( playableMedia, mount ) } );
         }
 
         if ( req.query.grouped?.toLowerCase() === 'true' || req.query.grouped == '1' ) {

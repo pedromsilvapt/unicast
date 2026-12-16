@@ -492,6 +492,18 @@ export class MediaManager {
             return;
         }
 
+        await this.ensureRepositoryOnline( record, mount );
+    }
+
+    /**
+     * Makes sure the storage that holds the record's original sources is online,
+     * throwing a `MediaMountOffline` error otherwise. Unlike `ensureMediaOnline`,
+     * the source cache is not taken into account: use this when the original
+     * files themselves are needed (such as the subtitles stored next to them).
+     *
+     * `mount` must only be true when the user explicitly asked for it.
+     */
+    async ensureRepositoryOnline ( record : MediaRecord, mount : boolean = false ) : Promise<void> {
         const repository = record.repository ? this.server.repositories.get( record.repository ) : null;
 
         if ( repository == null || await repository.isMediaReachable( record ) ) {
