@@ -325,7 +325,7 @@ export class MediaSourceCacheManager {
 
                 await saveStreamTo( stream.open(), dest, cancel );
 
-                cached.push( { ...source.details, id: dest, provider: 'file', single: true } );
+                cached.push( { ...source.details, id: dest, provider: 'filesystem', single: true } );
             }
         }
 
