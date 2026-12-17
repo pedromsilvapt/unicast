@@ -1,5 +1,5 @@
 import { MediaPlayOptions, IMediaReceiver, ReceiverStatusState, ReceiverStatus } from "./IMediaReceiver";
-import { MediaStream } from "../../MediaProviders/MediaStreams/MediaStream";
+import { MediaStream, MediaStreamType } from "../../MediaProviders/MediaStreams/MediaStream";
 import { MediaRecord, PlayableMediaRecord, MediaKind, TvEpisodeMediaRecord } from "../../MediaRecord";
 import { MediaManager } from "../../UnicastServer";
 import { CancelToken } from 'data-cancel-token';
@@ -9,6 +9,7 @@ import { Optional } from 'data-optional';
 import * as sortBy from 'sort-by';
 import { Synchronized } from "data-semaphore";
 import { TranscodingSession } from "../../Transcoding/Transcoder";
+import { NoVideoStreamFound } from "../../Controllers/ApiControllers/PlayerController";
 
 export interface ActiveMediaSession<O = any> {
     streams : MediaStream[];
@@ -190,6 +191,15 @@ export class MediaSessionsManager {
 
             const originalStreams = await this.mediaManager.getStreams( record );
 
+            if (!originalStreams.some(stream => stream.type === MediaStreamType.Video)) {
+                // Close the other streams, since they will not be used
+                for ( let stream of originalStreams ) {
+                    stream.close();
+                }
+
+                throw new NoVideoStreamFound( record );
+            }
+
             const transcoding = this.receiver.transcoder ? await this.receiver.transcoder.transcode( history, record, originalStreams, history.transcoding || {}, cancel ) : null;
 
             const streams = transcoding ? transcoding.outputs : originalStreams;
@@ -266,9 +276,10 @@ export class MediaSessionsManager {
     @Synchronized()
     async release ( id : string ) {
         if ( this.records.has( id ) ) {
-            const { cancel } = await this.records.get( id );
+            // A session that failed to be created has nothing to release
+            const session = await this.records.get( id );
 
-            cancel.cancel();
+            session?.cancel.cancel();
 
             this.records.delete( id );
         }
@@ -278,9 +289,7 @@ export class MediaSessionsManager {
         this.statusPoller.pause();
 
         for( let record of this.records.values() ) {
-            record.then( ( { cancel } ) => {
-                cancel.cancel();
-            } );
+            record.then( session => session?.cancel.cancel(), () => {} );
         }
 
         this.records.clear();

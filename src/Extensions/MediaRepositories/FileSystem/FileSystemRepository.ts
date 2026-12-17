@@ -15,6 +15,7 @@ import * as yaml from 'js-yaml'
 import { LocalSettings, MovieLocalSettings, TvShowLocalSettings } from './LocalSettings';
 import * as shorthash from 'shorthash';
 import { spawn } from 'child_process';
+import { retry } from '../../../ES2017/Retry';
 import { interpolateMountCommand, mountCommandEnvironment, MountCommandVariables } from './MountCommand';
 
 export class FileSystemRepository extends MediaRepository {
@@ -217,7 +218,37 @@ export class FileSystemRepository extends MediaRepository {
             return false;
         }
 
-        return this.runMountCommand( 'mount', this.config.mountCommand, mount );
+        if ( !await this.runMountCommand( 'mount', this.config.mountCommand, mount ) ) {
+            return false;
+        }
+
+        return this.waitForMountedMedia( media, mount );
+    }
+
+    /**
+     * Checks every few seconds if both the mount and the media file are accessible.
+     * Resolves to false, logging an error, if that does not happen in time.
+     */
+    protected async waitForMountedMedia ( media : MediaRecord, mount : FileSystemMountConfig ) : Promise<boolean> {
+        if ( !isPlayableRecord( media ) ) {
+            return true;
+        }
+
+        const timeout = this.config.mountWaitTimeout ?? 30000;
+
+        return await retry( async () => {
+            if ( !await this.isMediaReachable( media ) ) {
+                throw new Error( `"${ mount.path }" is not reachable.` );
+            }
+
+            await fs.stat( media.sources[0].id );
+
+            return true;
+        }, 3000, timeout, /* maxDelay: */ 0, /* multiplier: */ 1 ).catch(error => {
+            this.server.logger.error( `repositories/${ this.name }/mount`, `Mounted "${ mount.name }" (${ mount.path }), but the media did not become accessible: ${ error.message }` );
+
+            return false;
+        } );
     }
 
     async unmountMedia ( media : MediaRecord ) : Promise<boolean> {

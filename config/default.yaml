@@ -119,6 +119,11 @@ repositories:
     #   unmountCommand: [ 'umount', '${mountPath}' ]
     #   mountTimeout: 30000
 
+    # After the mount command succeeds, the server waits until the media file is accessible. The option
+    # 'mountWaitTimeout' limits that wait, in milliseconds (separately from 'mountTimeout', which limits the
+    # command itself). Use 0 for no limit.
+    #   mountWaitTimeout: 30000
+
 ffmpeg:
     # Optional: If ffmpeg is not in the PATH environment variable, set a custom path
     #path: C:\path\to\ffmpeg\bin

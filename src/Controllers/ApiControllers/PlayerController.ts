@@ -28,6 +28,26 @@ export class NoMediaFound extends HttpError {
     }
 }
 
+/**
+ * The media exists in the library, but no video could be found for it (for
+ * instance, because its file is missing from the storage).
+ */
+export class NoVideoStreamFound extends HttpError {
+    constructor ( record : MediaRecord ) {
+        const code = 'ENOVIDEOSTREAM';
+
+        const message = `No video was found for "${ record.title }".`;
+
+        const media = { kind: record.kind, id: record.id, title: record.title };
+
+        super( {
+            statusCode: 404,
+            code,
+            toJSON: () => ( { code, message, media } )
+        }, '%s', message );
+    }
+}
+
 export class InvalidPlayableMedia extends HttpError {
     constructor ( kind: MediaKind ) {
         super( {

@@ -80,6 +80,7 @@ export interface FileSystemScannerConfigBase<M> {
     mountCommand ?: string | string[];
     unmountCommand ?: string | string[];
     mountTimeout ?: number;
+    mountWaitTimeout ?: number;
 }
 
 export interface FileSystemScannerConfig extends FileSystemScannerConfigBase<string | FileSystemMountConfig> {

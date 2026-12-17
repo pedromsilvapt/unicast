@@ -10,7 +10,7 @@ import { InvalidArgumentError } from 'restify-errors';
 import { isTvEpisodeRecord, isMovieRecord, MediaKind, MediaRecord, isPlayableRecord } from '../../../MediaRecord';
 import { LoadOptions } from 'unicast-mpv/lib/Player';
 import { KodiHttpSender } from './KodiHttpSender';
-import { InvalidPlayableMedia, NoMediaFound } from '../../../Controllers/ApiControllers/PlayerController';
+import { InvalidPlayableMedia, NoMediaFound, NoVideoStreamFound } from '../../../Controllers/ApiControllers/PlayerController';
 
 // create a client
 export interface KodiConfig {
@@ -271,6 +271,17 @@ export class KodiReceiver extends BaseReceiver {
 
         const session = await this.sessions.register( record, options );
 
+        // Loaded before touching the current session, so if the loading fails,
+        // the current session is not touched
+        const activeSession = await this.sessions.get( session );
+
+        // The original error was already reported by the sessions manager
+        if ( activeSession == null ) {
+            throw new NoVideoStreamFound( record );
+        }
+
+        const { streams } = activeSession;
+
         if ( this.sessions.current != null ) {
             await this.sessions.release( this.sessions.current );
         }
@@ -291,15 +302,22 @@ export class KodiReceiver extends BaseReceiver {
 
         const history = await this.server.database.tables.history.get( session );
 
-        const { streams } = await this.sessions.get( session );
-
         return { streams, session: history };
     }
 
     async getPlaySession ( session : string ) {
         const history = await this.server.database.tables.history.get( session );
 
-        const { streams } = await this.sessions.get( session );
+        const activeSession = await this.sessions.get( session );
+
+        // The original error was already reported by the sessions manager
+        if ( activeSession == null ) {
+            const record = history ? await this.server.media.get( history.mediaKind, history.mediaId ) : null;
+
+            throw record ? new NoVideoStreamFound( record ) : new NoMediaFound();
+        }
+
+        const { streams } = activeSession;
 
         return { streams, session: history };
     }
