@@ -18,6 +18,14 @@ export interface MediaSourceRef {
     id : string;
 }
 
+/**
+ * - `queued`/`paused`: create new rows in that state (rows being reactivated always go back to `queued`)
+ * - `auto`: queue the media whose storage is reachable and pause the rest
+ */
+export type MediaSourceEnqueueState = 'queued' | 'paused' | 'auto';
+
+export const REPOSITORY_OFFLINE_ERROR = 'Repository offline';
+
 export class MediaSourceCacheManager {
     readonly server : UnicastServer;
 
@@ -182,7 +190,7 @@ export class MediaSourceCacheManager {
                 await this.table.update( String( row.id ), {
                     state: 'paused',
                     lastAttemptAt: new Date(),
-                    error: 'Repository offline'
+                    error: REPOSITORY_OFFLINE_ERROR
                 } as any );
 
                 return;
@@ -422,8 +430,15 @@ export class MediaSourceCacheManager {
      * Playable kinds (movie/episode/custom) pass through unchanged.
      */
     protected async expandRefs ( refs : MediaSourceRef[] ) : Promise<MediaSourceRef[]> {
+        return ( await this.expandRefsWithRecords( refs ) ).map( entry => entry.ref );
+    }
+
+    /**
+     * Same as `expandRefs`, but also returns the playable record of each ref
+     */
+    protected async expandRefsWithRecords ( refs : MediaSourceRef[] ) : Promise<{ ref : MediaSourceRef, record : PlayableMediaRecord }[]> {
         const seen : Set<string> = new Set();
-        const out : MediaSourceRef[] = [];
+        const out : { ref : MediaSourceRef, record : PlayableMediaRecord }[] = [];
 
         for ( const ref of refs ) {
             const playables = await this.server.media.getPlayables( ref.kind, ref.id );
@@ -434,12 +449,42 @@ export class MediaSourceCacheManager {
                 if ( !seen.has( key ) ) {
                     seen.add( key );
 
-                    out.push( { kind: playable.kind, id: playable.id } );
+                    out.push( { ref: { kind: playable.kind, id: playable.id }, record: playable } );
                 }
             }
         }
 
         return out;
+    }
+
+    /**
+     * Returns a function that tells whether a record's storage is reachable. Checks are shared between
+     * records in the same folder, so that a whole show does not stat its storage once per episode.
+     */
+    protected createReachabilityChecker () : ( record : PlayableMediaRecord ) => Promise<boolean> {
+        const cache : Map<string, Promise<boolean>> = new Map();
+
+        return record => {
+            const repo = record.repository ? this.server.repositories.get( record.repository ) : null;
+
+            if ( !repo ) {
+                return Promise.resolve( true );
+            }
+
+            const file = record.sources?.[ 0 ]?.id;
+
+            const key = `${ record.repository }:${ file != null ? path.dirname( file ) : `${ record.kind }:${ record.id }` }`;
+
+            let reachable = cache.get( key );
+
+            if ( reachable == null ) {
+                reachable = repo.isMediaReachable( record );
+
+                cache.set( key, reachable );
+            }
+
+            return reachable;
+        };
     }
 
     async clearSourceCacheFiles ( record : PlayableMediaRecord ) : Promise<void> {
@@ -450,11 +495,22 @@ export class MediaSourceCacheManager {
         await this.deleteCacheFolder( record );
     }
 
-    async enqueue ( refs : MediaSourceRef[], options : { force ?: boolean, state ?: 'queued' | 'paused' } = {} ) : Promise<MediaSourceCacheRecord[]> {
-        refs = await this.expandRefs( refs );
+    async enqueue ( refs : MediaSourceRef[], options : { force ?: boolean, state ?: MediaSourceEnqueueState } = {} ) : Promise<MediaSourceCacheRecord[]> {
+        const expanded = await this.expandRefsWithRecords( refs );
+
+        refs = expanded.map( entry => entry.ref );
 
         const force = options?.force ?? false;
-        const targetState = options?.state ?? 'queued';
+        const targetState = options?.state ?? 'auto';
+
+        // Only consulted in 'auto' mode, for the rows that would otherwise end up queued
+        const isReachable = this.createReachabilityChecker();
+        const recordsByKey = new Map( expanded.map( entry => [ `${ entry.ref.kind }:${ entry.ref.id }`, entry.record ] ) );
+        const shouldPause = async ( ref : MediaSourceRef ) : Promise<boolean> => {
+            if ( targetState !== 'auto' ) return false;
+
+            return !( await isReachable( recordsByKey.get( `${ ref.kind }:${ ref.id }` ) ) );
+        };
 
         // Load every existing row up front (chunked to stay below the SQL variables limit) instead of
         // issuing one query per ref: a single show can expand into hundreds of episodes
@@ -469,17 +525,20 @@ export class MediaSourceCacheManager {
         const toCreate : Partial<MediaSourceCacheRecord>[] = [];
         const toForce : string[] = [];
         const toReactivate : string[] = [];
+        const toPause : string[] = [];
 
         for ( const ref of refs ) {
             const existing = existingByKey.get( `${ ref.kind }:${ ref.id }` );
 
             if ( existing == null ) {
+                const paused = targetState === 'paused' || await shouldPause( ref );
+
                 toCreate.push( {
                     mediaId: ref.id,
                     mediaKind: ref.kind,
-                    state: targetState,
+                    state: paused ? 'paused' : 'queued',
                     sources: null,
-                    error: null,
+                    error: paused && targetState === 'auto' ? REPOSITORY_OFFLINE_ERROR : null,
                     lastAttemptAt: null
                 } );
             } else if ( existing.state === 'ready' || existing.state === 'queued' || existing.state === 'copying' ) {
@@ -487,6 +546,9 @@ export class MediaSourceCacheManager {
                 if ( force ) {
                     toForce.push( String( existing.id ) );
                 }
+            } else if ( await shouldPause( ref ) ) {
+                // failed/paused → paused, when in 'auto' mode and the storage is unreachable
+                toPause.push( String( existing.id ) );
             } else {
                 // failed/paused → queued (enqueue always reactivates, regardless of targetState,
                 // since an explicit enqueue is a user intent to cache the media)
@@ -512,6 +574,14 @@ export class MediaSourceCacheManager {
                     Infinity, { transaction }
                 );
             }
+
+            for ( const ids of chunk( toPause, 500 ) ) {
+                await this.table.updateMany(
+                    query => query.whereIn( 'id', ids ).whereIn( 'state', [ 'failed', 'paused' ] as MediaSourceCacheState[] ),
+                    { state: 'paused' as MediaSourceCacheState, error: REPOSITORY_OFFLINE_ERROR } as any,
+                    Infinity, { transaction }
+                );
+            }
         } );
 
         // If a copy of a force-requeued record is in-flight, cancel it so the requeue takes effect
@@ -524,7 +594,7 @@ export class MediaSourceCacheManager {
         // If only paused rows were added, the worker would skip them anyway (see pickNextQueued).
         const producedQueued = toForce.length > 0
             || toReactivate.length > 0
-            || ( toCreate.length > 0 && targetState === 'queued' );
+            || toCreate.some( row => row.state === 'queued' );
 
         if ( producedQueued ) {
             this.start();

@@ -1,7 +1,7 @@
 import { Route, ValidateBody, ValidateQuery } from "../../BaseController";
 import { Request, Response } from "restify";
 import { MediaSourceCacheRecord, MediaSourcesCacheTable } from '../../../Database/Database';
-import { MediaSourceRef } from "../../../MediaSourcesCache/MediaSourceCacheManager";
+import { MediaSourceEnqueueState, MediaSourceRef } from "../../../MediaSourcesCache/MediaSourceCacheManager";
 import {
     MediaKind,
     PlayableMediaRecord,
@@ -144,7 +144,7 @@ export class MediaSourcesCacheController extends BaseTableController<MediaSource
 
     @ValidateBody( schema.parse( `{
         items: { kind: string, id: string }[];
-        state?: 'queued' | 'paused';
+        state?: 'queued' | 'paused' | 'auto';
     }` ) )
     @Route( 'post', '/queue' )
     async queue ( req : Request, res : Response ) : Promise<MediaSourceCacheRecord[]> {
@@ -152,7 +152,7 @@ export class MediaSourcesCacheController extends BaseTableController<MediaSource
 
         const items = ( req.body.items ?? [] ) as MediaSourceRef[];
 
-        const state = req.body.state as 'queued' | 'paused' | undefined;
+        const state = req.body.state as MediaSourceEnqueueState | undefined;
 
         const rows = await this.server.mediaSourcesCache.enqueue( items, { force, state } );
 
