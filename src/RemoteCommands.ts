@@ -149,7 +149,7 @@ export class SshRunner implements CommandRunner {
     }
 
     protected getSshArgs () : string[] {
-        const args = [ '-T', '-o', 'BatchMode=yes' ];
+        const args = [ '-T', '-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR' ];
 
         args.push( '-o', `ConnectTimeout=${ this.options.connectTimeout ?? 10 }` );
 
